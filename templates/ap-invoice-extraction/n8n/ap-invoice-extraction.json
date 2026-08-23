@@ -1,0 +1,191 @@
+{
+  "name": "AP Invoice Extraction (SPM Automation Lab)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Upload a Vendor Invoice",
+        "formDescription": "Upload a vendor invoice (PDF or image) to extract, match, and flag it automatically.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Invoice File",
+              "fieldType": "file",
+              "requiredField": true,
+              "acceptFileTypes": ".pdf,.png,.jpg,.jpeg"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1a1e2b3c-0001-4a11-9a11-000000000001",
+      "name": "Upload Invoice",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [-960, 0],
+      "webhookId": "ap-invoice-extraction-form"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the uploaded file's binary data, base64-encodes it, and builds\n// the request body Gemini's generateContent endpoint expects (inline_data\n// + a prompt that asks for structured JSON matching a fixed schema).\nconst binary = $input.first().binary.Invoice_File;\nif (!binary) {\n  throw new Error('No file found on the \"Invoice File\" field. Check the form field name matches.');\n}\n\nconst base64Data = binary.data; // n8n binary data is already base64-encoded\nconst mimeType = binary.mimeType || 'application/pdf';\n\nconst prompt = `You are extracting structured data from a vendor invoice for a property management company. Read the attached invoice and return ONLY the fields defined in the schema. If a field is not present on the invoice, use null. Do not guess values that are not actually printed on the invoice.`;\n\nconst schema = {\n  type: 'OBJECT',\n  properties: {\n    vendor_name: { type: 'STRING', description: 'The vendor/company name issuing the invoice, exactly as printed' },\n    invoice_number: { type: 'STRING', nullable: true },\n    invoice_date: { type: 'STRING', description: 'ISO 8601 date (YYYY-MM-DD) if determinable, else null', nullable: true },\n    total_amount: { type: 'NUMBER', description: 'The total amount due, as a plain number with no currency symbol' },\n    line_items: {\n      type: 'ARRAY',\n      items: {\n        type: 'OBJECT',\n        properties: {\n          description: { type: 'STRING' },\n          amount: { type: 'NUMBER' }\n        },\n        required: ['description', 'amount']\n      }\n    }\n  },\n  required: ['vendor_name', 'total_amount', 'line_items']\n};\n\nconst body = {\n  contents: [\n    {\n      parts: [\n        { text: prompt },\n        { inline_data: { mime_type: mimeType, data: base64Data } }\n      ]\n    }\n  ],\n  generationConfig: {\n    responseMimeType: 'application/json',\n    responseSchema: schema\n  }\n};\n\nreturn [{ json: { requestBody: body } }];"
+      },
+      "id": "1a1e2b3c-0002-4a11-9a11-000000000002",
+      "name": "Prepare Gemini Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-720, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "1a1e2b3c-0003-4a11-9a11-000000000003",
+      "name": "Call Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-480, 0],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PLACEHOLDER_CREDENTIAL_ID",
+          "name": "Gemini API Key (x-goog-api-key header)"
+        }
+      },
+      "notes": "Credential must be an HTTP Header Auth credential with header name 'x-goog-api-key' and your Gemini API key as the value."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gemini's response nests the JSON text inside candidates[0].content.parts[0].text.\n// Parse it back into a real object and normalize the shape a bit.\nconst response = $input.first().json;\nconst text = response?.candidates?.[0]?.content?.parts?.[0]?.text;\nif (!text) {\n  throw new Error('No extraction text found in Gemini response: ' + JSON.stringify(response).slice(0, 500));\n}\n\nlet extracted;\ntry {\n  extracted = JSON.parse(text);\n} catch (err) {\n  throw new Error('Gemini did not return valid JSON: ' + text.slice(0, 500));\n}\n\nreturn [{ json: extracted }];"
+      },
+      "id": "1a1e2b3c-0004-4a11-9a11-000000000004",
+      "name": "Parse Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-240, 0]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "lookup",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "PLACEHOLDER_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Vendors"
+        },
+        "lookupColumn": "Name",
+        "lookupValue": "={{ $json.vendor_name }}",
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "id": "1a1e2b3c-0005-4a11-9a11-000000000005",
+      "name": "Lookup Vendor",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [0, 0],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "PLACEHOLDER_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "continueOnFail": true,
+      "notes": "continueOnFail is on purpose: an unmatched vendor is an expected, common case (flagged downstream), not an error."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combines the Gemini extraction with the vendor lookup result and produces\n// a flags array. Pure rule-based logic, no AI here -- deterministic and\n// easy to explain/adjust on a client call.\nconst extraction = $('Parse Extraction').first().json;\nconst lookupResult = $input.first().json;\n\nconst vendorMatched = Boolean(lookupResult && lookupResult.Name);\nconst flags = [];\n\nif (!vendorMatched) {\n  flags.push('UNKNOWN_VENDOR');\n}\n\nif (extraction.total_amount == null || extraction.total_amount <= 0) {\n  flags.push('MISSING_OR_INVALID_AMOUNT');\n}\n\nif (!extraction.invoice_number) {\n  flags.push('MISSING_INVOICE_NUMBER');\n}\n\nif (!extraction.line_items || extraction.line_items.length === 0) {\n  flags.push('NO_LINE_ITEMS');\n}\n\n// Simple range check: if the vendor has a known typical amount in column\n// 'TypicalAmount' on the Vendors sheet, flag anything more than 3x that.\nconst typicalAmount = vendorMatched ? Number(lookupResult.TypicalAmount) : null;\nif (typicalAmount && extraction.total_amount > typicalAmount * 3) {\n  flags.push('AMOUNT_OUTSIDE_TYPICAL_RANGE');\n}\n\nreturn [{\n  json: {\n    ...extraction,\n    vendor_matched: vendorMatched,\n    matched_vendor_email: vendorMatched ? lookupResult.Email : null,\n    flags,\n    status: flags.length > 0 ? 'needs_review' : 'ready_for_approval',\n    processed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "1a1e2b3c-0006-4a11-9a11-000000000006",
+      "name": "Match & Flag",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "PLACEHOLDER_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.processed_at }}",
+            "Vendor (as printed)": "={{ $json.vendor_name }}",
+            "Vendor Matched": "={{ $json.vendor_matched }}",
+            "Invoice Number": "={{ $json.invoice_number }}",
+            "Invoice Date": "={{ $json.invoice_date }}",
+            "Total Amount": "={{ $json.total_amount }}",
+            "Line Items": "={{ JSON.stringify($json.line_items) }}",
+            "Flags": "={{ $json.flags.join(', ') }}",
+            "Status": "={{ $json.status }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "1a1e2b3c-0007-4a11-9a11-000000000007",
+      "name": "Log Invoice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [480, 0],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "PLACEHOLDER_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Upload Invoice": {
+      "main": [
+        [{ "node": "Prepare Gemini Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Gemini Request": {
+      "main": [[{ "node": "Call Gemini", "type": "main", "index": 0 }]]
+    },
+    "Call Gemini": {
+      "main": [[{ "node": "Parse Extraction", "type": "main", "index": 0 }]]
+    },
+    "Parse Extraction": {
+      "main": [[{ "node": "Lookup Vendor", "type": "main", "index": 0 }]]
+    },
+    "Lookup Vendor": {
+      "main": [[{ "node": "Match & Flag", "type": "main", "index": 0 }]]
+    },
+    "Match & Flag": {
+      "main": [[{ "node": "Log Invoice", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
