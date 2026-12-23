@@ -1,3 +1,5 @@
+![Invoice review · From vendor bill to review queue](./cover.svg)
+
 # PM Automation Templates
 
 Platform-agnostic automation specs for property management operations, designed to be built on
