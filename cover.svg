@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 342" width="1200" height="342" role="img" aria-label="Invoice review — From vendor bill to review queue">
+<rect width="1200" height="342" rx="24" fill="#0b2030"/>
+<g font-family="Arial, Helvetica, sans-serif"><text x="54" y="83" letter-spacing="4" font-size="21" font-weight="bold" fill="#f8c77d">05 / PROPERTY OPERATIONS</text>
+<text x="50" y="192" font-size="78" font-weight="bold" letter-spacing="-4" fill="#fffaf2">Invoice review</text>
+<text x="55" y="259" font-size="32" fill="#cadae4">From vendor bill to review queue</text></g>
+<circle cx="1000" cy="163" r="127" fill="#f8c77d"/>
+<path stroke="#0b2030" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" fill="none" transform="translate(1000 157)" d="M-49 -67H49V70L23 55 0 70 -23 55 -49 70ZM-20 -32H22M-20 0H10"/>
+<g stroke="#0b2030" stroke-width="5" fill="none"><path d="M790 254q95 -30 200 0t210 0"/><path d="M790 263q95 -30 200 0t210 0"/><path d="M790 272q95 -30 200 0t210 0"/><path d="M790 281q95 -30 200 0t210 0"/><path d="M790 290q95 -30 200 0t210 0"/><path d="M790 299q95 -30 200 0t210 0"/><path d="M790 308q95 -30 200 0t210 0"/><path d="M790 317q95 -30 200 0t210 0"/></g></svg>
